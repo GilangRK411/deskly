@@ -1,0 +1,40 @@
+{
+  "name": "absensi-wfh-backend",
+  "version": "1.0.0",
+  "description": "Backend Aplikasi Absensi WFH Karyawan - NestJS Microservices (API Gateway + Auth Service + Attendance Service) dengan MySQL",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p apps/auth-service/tsconfig.json && tsc -p apps/attendance-service/tsconfig.json && tsc -p apps/api-gateway/tsconfig.json",
+    "build:auth": "tsc -p apps/auth-service/tsconfig.json",
+    "build:attendance": "tsc -p apps/attendance-service/tsconfig.json",
+    "build:gateway": "tsc -p apps/api-gateway/tsconfig.json",
+    "start:auth": "node dist/apps/auth-service/src/main.js",
+    "start:attendance": "node dist/apps/attendance-service/src/main.js",
+    "start:gateway": "node dist/apps/api-gateway/src/main.js",
+    "seed": "node scripts/seed.mjs"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/config": "^4.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/jwt": "^11.0.0",
+    "@nestjs/microservices": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/typeorm": "^11.0.0",
+    "bcryptjs": "^2.4.3",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "dotenv": "^16.4.5",
+    "mysql2": "^3.11.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "typeorm": "^0.3.20"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/express": "^5.0.0",
+    "@types/multer": "^1.4.12",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}
