@@ -27,10 +27,26 @@ export default {
           800: '#3730a3',
           900: '#312e81',
         },
+        /* navy korporat - panel gelap (sidebar & login) */
+        navy: {
+          50: '#f2f6fb',
+          100: '#e4ecf7',
+          200: '#c3d5e8',
+          300: '#9ab6d8',
+          400: '#6a94c0',
+          500: '#4778a9',
+          600: '#35608c',
+          700: '#2c4e73',
+          800: '#254260',
+          900: '#152a4a',
+          950: '#0c1a31',
+        },
       },
       boxShadow: {
         card: '0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.06)',
         'card-hover': '0 4px 12px -2px rgb(15 23 42 / 0.10)',
+        glow: '0 8px 24px -6px rgb(79 70 229 / 0.45)',
+        'glow-sm': '0 4px 14px -4px rgb(79 70 229 / 0.5)',
       },
       animation: {
         'fade-in': 'fadeIn 0.18s ease-out',

@@ -1,15 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, RefreshCw, Upload, LogIn, LogOut, ImageUp } from 'lucide-react';
+import { Camera, RefreshCw, Upload, LogIn, LogOut, ImageUp, ScanFace } from 'lucide-react';
 import Modal from '../ui/Modal.jsx';
 import Button from '../ui/Button.jsx';
 import Spinner from '../ui/Spinner.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 
 /**
- * PhotoCaptureModal - komponen absen dengan foto bukti:
- * 1. Kamera aktif otomatis (getUserMedia) -> ambil foto / ulangi
- * 2. Fallback upload file bila kamera tidak tersedia/ditolak
- * 3. Preview foto + catatan kegiatan -> kirim
+ * face-api.js (Tiny Face Detector ~192KB, model di public/models) dimuat
+ * lazy saat modal pertama kali dibuka. Promise di-cache di level modul
+ * agar model cukup dimuat satu kali selama halaman hidup.
+ */
+let modelPromise = null;
+function muatModelDeteksi() {
+  if (!modelPromise) {
+    modelPromise = import('@vladmandic/face-api')
+      .then(async (faceapi) => {
+        await faceapi.nets.tinyFaceDetector.loadFromUri('/models');
+        return faceapi;
+      })
+      .catch((err) => {
+        modelPromise = null; // izinkan percobaan ulang
+        throw err;
+      });
+  }
+  return modelPromise;
+}
+
+/** Apakah pusat kotak wajah berada di area bingkai panduan (area tengah frame) */
+const pusatDalamBingkai = (box, vw, vh) => {
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  return cx > vw * 0.2 && cx < vw * 0.8 && cy > vh * 0.1 && cy < vh * 0.9;
+};
+
+/**
+ * PhotoCaptureModal - komponen absen dengan foto bukti + VERIFIKASI WAJAH:
+ * 1. Kamera aktif otomatis, deteksi wajah berjalan realtime (Tiny Face Detector)
+ * 2. Tombol "Ambil Foto" hanya aktif bila wajah manusia terdeteksi di bingkai
+ * 3. Foto hasil capture diverifikasi ulang — gagal wajah -> minta ulangi
+ * 4. Fallback upload file juga diverifikasi wajahnya
+ * 5. Preview foto + catatan kegiatan -> kirim
  *
  * props: mode='in'|'out', open, onClose, onSubmit(file, note) -> Promise
  */
@@ -28,6 +58,14 @@ export default function PhotoCaptureModal({ mode, open, onClose, onSubmit }) {
   const [catatan, setCatatan] = useState('');
   const [mengirim, setMengirim] = useState(false);
 
+  // === state verifikasi wajah ===
+  const [faceapi, setFaceapi] = useState(null); // modul face-api (lazy)
+  const [modelGagal, setModelGagal] = useState(false);
+  const [wajahTerdeteksi, setWajahTerdeteksi] = useState(false); // status live
+  const [memeriksa, setMemeriksa] = useState(false); // verifikasi foto capture/upload
+
+  const deteksiOptsRef = useRef(null);
+
   // matikan kamera saat modal ditutup / komponen unmount
   const stopKamera = useCallback(() => {
     streamRef.current?.getTracks()?.forEach((t) => t.stop());
@@ -41,11 +79,28 @@ export default function PhotoCaptureModal({ mode, open, onClose, onSubmit }) {
     setCatatan('');
     setKameraError(null);
     setMengirim(false);
+    setWajahTerdeteksi(false);
+    setMemeriksa(false);
   }, [stopKamera]);
 
   useEffect(() => {
     if (!open) reset();
   }, [open, reset]);
+
+  // muat model deteksi wajah saat modal dibuka (sekali)
+  useEffect(() => {
+    if (!open || faceapi) return;
+    muatModelDeteksi()
+      .then((m) => {
+        setFaceapi(m);
+        setModelGagal(false);
+      })
+      .catch(() => setModelGagal(true));
+  }, [open, faceapi]);
+
+  useEffect(() => {
+    if (faceapi) deteksiOptsRef.current = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+  }, [faceapi]);
 
   // nyalakan kamera saat fase kamera
   useEffect(() => {
@@ -83,12 +138,41 @@ export default function PhotoCaptureModal({ mode, open, onClose, onSubmit }) {
     };
   }, [open, fase]);
 
+  // loop deteksi wajah realtime (berjalan selama fase kamera aktif)
+  useEffect(() => {
+    if (!open || fase !== 'kamera' || kameraError || !faceapi) return;
+    let hidup = true;
+    let sibuk = false;
+
+    const tick = async () => {
+      if (!hidup) return;
+      const video = videoRef.current;
+      if (video && video.videoWidth > 0 && !sibuk && deteksiOptsRef.current) {
+        sibuk = true;
+        try {
+          const det = await faceapi.detectSingleFace(video, deteksiOptsRef.current);
+          setWajahTerdeteksi(!!det && pusatDalamBingkai(det.box, video.videoWidth, video.videoHeight));
+        } catch {
+          /* lewati frame yang gagal */
+        } finally {
+          sibuk = false;
+        }
+      }
+      if (hidup) setTimeout(tick, 350);
+    };
+    tick();
+
+    return () => {
+      hidup = false;
+    };
+  }, [open, fase, kameraError, faceapi]);
+
   // berhenti kamera ketika pindah ke preview
   useEffect(() => {
     if (fase === 'preview') stopKamera();
   }, [fase, stopKamera]);
 
-  /** Ambil frame dari video -> File JPEG */
+  /** Ambil frame dari video -> verifikasi wajah -> File JPEG */
   const ambilFoto = () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth) return;
@@ -100,32 +184,79 @@ export default function PhotoCaptureModal({ mode, open, onClose, onSubmit }) {
     ctx.translate(canvas.width, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(video, 0, 0);
+
+    setMemeriksa(true);
     canvas.toBlob(
-      (blob) => {
-        if (!blob) return;
-        setFoto({ file: new File([blob], `absen-${mode}.jpg`, { type: 'image/jpeg' }), url: canvas.toDataURL('image/jpeg', 0.9) });
-        setFase('preview');
+      async (blob) => {
+        // verifikasi ulang: pastikan wajah benar-benar ada pada foto yang diambil
+        try {
+          const det = deteksiOptsRef.current
+            ? await faceapi.detectSingleFace(canvas, deteksiOptsRef.current)
+            : null;
+          if (!det) {
+            toast.error('Wajah tidak terdeteksi pada foto. Posisikan wajah di dalam bingkai lalu ulangi.');
+            setMemeriksa(false);
+            return;
+          }
+        } catch {
+          toast.error('Gagal memverifikasi foto. Silakan ulangi.');
+          setMemeriksa(false);
+          return;
+        }
+        if (blob) {
+          setFoto({ file: new File([blob], `absen-${mode}.jpg`, { type: 'image/jpeg' }), url: canvas.toDataURL('image/jpeg', 0.9) });
+          setFase('preview');
+        }
+        setMemeriksa(false);
       },
       'image/jpeg',
       0.92,
     );
   };
 
-  /** Pilih file dari galeri */
+  /** Pilih file dari galeri -> verifikasi wajah -> preview */
   const pilihFile = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       toast.error('Format foto harus JPG, PNG, atau WEBP');
+      e.target.value = '';
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
       toast.error('Ukuran foto maksimal 5 MB');
+      e.target.value = '';
       return;
     }
-    setFoto({ file, url: URL.createObjectURL(file) });
-    setFase('preview');
-    e.target.value = '';
+    setMemeriksa(true);
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = async () => {
+      try {
+        const det = deteksiOptsRef.current ? await faceapi.detectSingleFace(img, deteksiOptsRef.current) : null;
+        if (!det) {
+          toast.error('Wajah tidak terdeteksi pada foto. Pilih foto yang menampilkan wajah Anda.');
+          URL.revokeObjectURL(url);
+          setMemeriksa(false);
+          return;
+        }
+        setFoto({ file, url });
+        setFase('preview');
+      } catch {
+        toast.error('Gagal memverifikasi foto. Silakan pilih ulang.');
+        URL.revokeObjectURL(url);
+      } finally {
+        setMemeriksa(false);
+        e.target.value = '';
+      }
+    };
+    img.onerror = () => {
+      toast.error('File tidak dapat dibaca sebagai gambar.');
+      URL.revokeObjectURL(url);
+      setMemeriksa(false);
+      e.target.value = '';
+    };
+    img.src = url;
   };
 
   const kirim = async () => {
@@ -143,6 +274,17 @@ export default function PhotoCaptureModal({ mode, open, onClose, onSubmit }) {
 
   const judul = isIn ? 'Absen Masuk' : 'Absen Pulang';
   const warna = isIn ? 'emerald' : 'rose';
+
+  // status deteksi untuk chip UI
+  const statusChip = modelGagal
+    ? { teks: 'Gagal memuat verifikasi wajah — muat ulang halaman', warna: 'bg-rose-500/90' }
+    : !faceapi
+      ? { teks: 'Menyiapkan verifikasi wajah...', warna: 'bg-amber-500/90' }
+      : wajahTerdeteksi
+        ? { teks: 'Wajah terdeteksi — siap ambil foto', warna: 'bg-emerald-500/90' }
+        : { teks: 'Wajah tidak terdeteksi — posisikan wajah di dalam bingkai', warna: 'bg-rose-500/90' };
+
+  const tombolSiap = !!faceapi && wajahTerdeteksi && !modelGagal && !kameraError && !menyalakanKamera && !memeriksa;
 
   return (
     <Modal
@@ -166,7 +308,7 @@ export default function PhotoCaptureModal({ mode, open, onClose, onSubmit }) {
     >
       {fase === 'kamera' ? (
         <div>
-          {/* area kamera */}
+          {/* area kamera + bingkai panduan wajah */}
           <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-900">
             <video
               ref={videoRef}
@@ -175,6 +317,30 @@ export default function PhotoCaptureModal({ mode, open, onClose, onSubmit }) {
               autoPlay
               className="h-full w-full scale-x-[-1] object-cover"
             />
+
+            {/* bingkai panduan wajah (oval, seperti foto profil) */}
+            {!kameraError && (
+              <div
+                className={`pointer-events-none absolute left-1/2 top-1/2 h-[74%] w-[52%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] border-[3px] transition-colors duration-300 ${
+                  wajahTerdeteksi ? 'border-emerald-400/90 shadow-[0_0_40px_rgba(16,185,129,0.25)]' : 'border-white/70'
+                }`}
+              />
+            )}
+
+            {/* chip status deteksi wajah */}
+            {!kameraError && (
+              <div
+                className={`absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white shadow-lg backdrop-blur ${statusChip.warna}`}
+              >
+                {faceapi && !modelGagal ? (
+                  <ScanFace size={13} className="shrink-0" />
+                ) : (
+                  <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-white/80" />
+                )}
+                {statusChip.teks}
+              </div>
+            )}
+
             {menyalakanKamera && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-900/85">
                 <Spinner size={30} />
@@ -193,12 +359,24 @@ export default function PhotoCaptureModal({ mode, open, onClose, onSubmit }) {
 
           {/* aksi */}
           <div className="mt-4 flex flex-col items-center gap-3">
-            <Button variant={isIn ? 'success' : 'danger'} size="lg" onClick={ambilFoto} icon={Camera} disabled={!!kameraError || menyalakanKamera} className="w-full sm:w-auto">
-              Ambil Foto
+            <Button
+              variant={isIn ? 'success' : 'danger'}
+              size="lg"
+              onClick={ambilFoto}
+              icon={Camera}
+              disabled={!tombolSiap}
+              className="w-full sm:w-auto"
+            >
+              {memeriksa ? 'Memeriksa foto...' : 'Ambil Foto'}
             </Button>
-            <p className="text-xs text-slate-400">
-              atau{' '}
-              <button onClick={() => fileInputRef.current?.click()} className="font-semibold text-brand-600 underline-offset-2 hover:underline">
+            <p className="text-center text-xs leading-relaxed text-slate-400">
+              Foto hanya dapat diambil ketika wajah Anda terdeteksi di dalam bingkai.
+              <br className="hidden sm:block" /> atau{' '}
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={memeriksa || modelGagal}
+                className="font-semibold text-brand-600 underline-offset-2 hover:underline disabled:opacity-50"
+              >
                 unggah foto dari perangkat
               </button>
             </p>
@@ -212,6 +390,9 @@ export default function PhotoCaptureModal({ mode, open, onClose, onSubmit }) {
             <img src={foto?.url} alt="Pratinjau foto absensi" className="aspect-video w-full object-cover" />
             <span className={`absolute left-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-white ${isIn ? 'bg-emerald-600' : 'bg-rose-600'}`}>
               Bukti {isIn ? 'Masuk' : 'Pulang'}
+            </span>
+            <span className="absolute right-3 top-3 flex items-center gap-1.5 rounded-full bg-emerald-600/95 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-white">
+              <ScanFace size={11} /> Wajah terverifikasi
             </span>
           </div>
 
