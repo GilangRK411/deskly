@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
+import dayjs from 'dayjs';
 import {
   Users,
   UserCheck,
   Timer,
   LogOut,
   CalendarRange,
+  CalendarCheck,
+  CalendarDays,
+  CalendarSearch,
+  History,
   CalendarClock,
   Eye,
 } from 'lucide-react';
@@ -12,7 +17,6 @@ import DashboardLayout from '../../components/layout/DashboardLayout.jsx';
 import StatCard from '../../components/features/StatCard.jsx';
 import Card, { CardHeader } from '../../components/ui/Card.jsx';
 import Badge from '../../components/ui/Badge.jsx';
-import Button from '../../components/ui/Button.jsx';
 import Input from '../../components/ui/Input.jsx';
 import EmptyState from '../../components/ui/EmptyState.jsx';
 import Spinner from '../../components/ui/Spinner.jsx';
@@ -25,14 +29,28 @@ import { adminApi } from '../../api/index.js';
 import { getErrorMessage } from '../../api/client.js';
 import { jamStr, tanggalStr, durasiStr } from '../../utils/format.js';
 
+/** Pilihan mode periode rekap absensi */
+const MODE_FILTERS = [
+  { value: 'today', label: 'Hari Ini', icon: CalendarCheck },
+  { value: '7d', label: '7 Hari Terakhir', icon: CalendarRange },
+  { value: '30d', label: '30 Hari Terakhir', icon: CalendarDays },
+  { value: 'all', label: 'Semuanya', icon: History },
+  { value: 'manual', label: 'Pilih Tanggal', icon: CalendarSearch },
+];
+
 /**
  * Monitoring Absensi (admin HRD) - kontrol VIEW ONLY:
- * statistik, rekap per tanggal, foto bukti, dan riwayat lengkap
- * per karyawan. Tidak ada aksi ubah/hapus terhadap data absensi.
+ * rekap absensi seluruh karyawan dengan mode periode (hari ini,
+ * 7/30 hari terakhir, semuanya, atau rentang tanggal manual),
+ * statistik, foto bukti, dan riwayat lengkap per karyawan.
+ * Tidak ada aksi ubah/hapus terhadap data absensi.
  */
 export default function AdminDashboardPage() {
   const toast = useToast();
-  const [tanggal, setTanggal] = useState('');
+  const [mode, setMode] = useState('today');
+  const [dariTanggal, setDariTanggal] = useState(() => dayjs().format('YYYY-MM-DD'));
+  const [sampaiTanggal, setSampaiTanggal] = useState(() => dayjs().format('YYYY-MM-DD'));
+  const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [riwayatUser, setRiwayatUser] = useState(null); // karyawan yang riwayatnya dibuka
@@ -40,36 +58,50 @@ export default function AdminDashboardPage() {
   const muat = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await adminApi.attendances({ date: tanggal, page: 1, limit: 20 });
+      const params = { mode, page, limit: 20 };
+      if (mode === 'manual') {
+        if (dariTanggal) params.start = dariTanggal;
+        if (sampaiTanggal) params.end = sampaiTanggal;
+      }
+      const res = await adminApi.attendances(params);
       setData(res.data);
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [tanggal, toast]);
+  }, [mode, page, dariTanggal, sampaiTanggal, toast]);
 
   useEffect(() => {
     muat();
   }, [muat]);
 
-  const statistik = (() => {
-    const items = data?.items || [];
-    const masuk = items.filter((i) => i.clockIn);
-    const pulang = items.filter((i) => i.clockOut);
-    return {
-      total: data?.total ?? 0,
-      masuk: masuk.length,
-      bekerja: masuk.length - pulang.length,
-      pulang: pulang.length,
-    };
+  /** label periode aktif sesuai respon server */
+  const labelPeriode = (() => {
+    if (!data) return '-';
+    if (!data.startDate && !data.endDate) return 'Semua data';
+    if (data.startDate === data.endDate) return tanggalStr(data.startDate);
+    return `${tanggalStr(data.startDate)} – ${tanggalStr(data.endDate)}`;
   })();
+
+  /** statistik dihitung server untuk seluruh periode (bukan hanya halaman aktif) */
+  const statistik = {
+    total: data?.stats?.total ?? 0,
+    masuk: data?.stats?.masuk ?? 0,
+    bekerja: data?.stats?.bekerja ?? 0,
+    pulang: data?.stats?.pulang ?? 0,
+  };
+
+  const gantiMode = (m) => {
+    setMode(m);
+    setPage(1);
+  };
 
   return (
     <DashboardLayout title="Monitoring Absensi" subtitle="Pantau kehadiran seluruh karyawan WFH">
       {/* statistik */}
       <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
-        <StatCard icon={Users} tone="brand" label="Absensi tercatat" value={statistik.total} sub={`Tanggal ${data?.date || '-'}`} loading={loading} />
+        <StatCard icon={Users} tone="brand" label="Absensi tercatat" value={statistik.total} sub={`Periode ${labelPeriode}`} loading={loading} />
         <StatCard icon={UserCheck} tone="emerald" label="Sudah absen masuk" value={statistik.masuk} loading={loading} />
         <StatCard icon={Timer} tone="sky" label="Sedang bekerja" value={statistik.bekerja} sub="Belum absen pulang" loading={loading} />
         <StatCard icon={LogOut} tone="rose" label="Sudah absen pulang" value={statistik.pulang} sub="Menyelesaikan hari kerja" loading={loading} />
@@ -78,24 +110,63 @@ export default function AdminDashboardPage() {
       {/* tabel */}
       <Card className="mt-6">
         <CardHeader
-          title="Rekap Absensi Harian"
-          subtitle="Data seluruh karyawan pada tanggal terpilih — view only"
+          title="Rekap Absensi Karyawan"
+          subtitle="Atur untuk melihat rekap absensi seluruh karyawan pada tanggal atau mode terpilih"
           action={
-            <div className="flex items-center gap-2.5">
-              <Input
-                type="date"
-                value={tanggal}
-                onChange={(e) => setTanggal(e.target.value)}
-                className="w-40"
-              />
-              {tanggal && (
-                <Button variant="ghost" size="sm" onClick={() => setTanggal('')}>
-                  Reset
-                </Button>
-              )}
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-700">
+              <CalendarRange size={14} />
+              {labelPeriode}
             </div>
           }
         />
+
+        {/* pilihan mode periode + filter tanggal manual */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3.5">
+          {MODE_FILTERS.map(({ value, label, icon: Icon }) => (
+            <button
+              key={value}
+              onClick={() => gantiMode(value)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
+                mode === value
+                  ? 'bg-brand-600 text-white shadow-sm hover:bg-brand-700'
+                  : 'border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-800'
+              }`}
+            >
+              <Icon size={14} strokeWidth={2.2} />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {mode === 'manual' && (
+          <div className="flex flex-wrap items-end gap-3 border-b border-slate-100 bg-slate-50/60 px-5 py-3.5">
+            <Input
+              type="date"
+              label="Dari Tanggal"
+              value={dariTanggal}
+              max={sampaiTanggal || undefined}
+              onChange={(e) => {
+                setDariTanggal(e.target.value);
+                setPage(1);
+              }}
+              className="w-44"
+            />
+            <Input
+              type="date"
+              label="Sampai Tanggal"
+              value={sampaiTanggal}
+              min={dariTanggal || undefined}
+              onChange={(e) => {
+                setSampaiTanggal(e.target.value);
+                setPage(1);
+              }}
+              className="w-44"
+            />
+            <p className="pb-2.5 text-[11px] text-slate-400">
+              Pilih rentang tanggal, rekap diperbarui otomatis.
+            </p>
+          </div>
+        )}
 
         {loading ? (
           <div className="flex h-56 items-center justify-center">
@@ -105,7 +176,7 @@ export default function AdminDashboardPage() {
           <EmptyState
             icon={CalendarRange}
             title="Belum ada absensi"
-            description="Belum ada karyawan yang absen pada tanggal ini."
+            description="Belum ada karyawan yang absen pada periode ini."
           />
         ) : (
           <>
@@ -114,6 +185,7 @@ export default function AdminDashboardPage() {
                 <thead>
                   <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
                     <th className="px-5 py-3 font-bold">Karyawan</th>
+                    <th className="px-3 py-3 font-bold">Tanggal</th>
                     <th className="px-3 py-3 font-bold">Masuk</th>
                     <th className="px-3 py-3 font-bold">Pulang</th>
                     <th className="px-3 py-3 font-bold">Durasi</th>
@@ -131,12 +203,13 @@ export default function AdminDashboardPage() {
                           <div>
                             <p className="font-semibold text-slate-700">{r.fullName}</p>
                             <p className="text-[11px] text-slate-400">
-                              {(r.jabatan || r.divisi) && `${[r.jabatan, r.divisi].filter(Boolean).join(' · ')} — `}
-                              {tanggalStr(r.workDate)}
+                              {(r.jabatan || r.divisi) && [r.jabatan, r.divisi].filter(Boolean).join(' · ')}
+                              {r.nip ? ` · ${r.nip}` : ''}
                             </p>
                           </div>
                         </div>
                       </td>
+                      <td className="whitespace-nowrap px-3 py-3.5 text-slate-600">{tanggalStr(r.workDate)}</td>
                       <td className="tabular-nums whitespace-nowrap px-3 py-3.5 text-slate-600">{jamStr(r.clockIn)}</td>
                       <td className="tabular-nums whitespace-nowrap px-3 py-3.5 text-slate-600">{jamStr(r.clockOut)}</td>
                       <td className="whitespace-nowrap px-3 py-3.5 text-slate-600">{durasiStr(r.workDuration)}</td>
@@ -162,7 +235,7 @@ export default function AdminDashboardPage() {
                 </tbody>
               </table>
             </div>
-            <Pagination page={data.page} totalPages={data.totalPages} total={data.total} onChange={() => muat()} />
+            <Pagination page={data.page} totalPages={data.totalPages} total={data.total} onChange={(p) => setPage(p)} />
           </>
         )}
       </Card>

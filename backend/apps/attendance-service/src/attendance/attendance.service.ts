@@ -258,18 +258,71 @@ export class AttendanceService {
     return records.map(toDto);
   }
 
-  async adminList(payload: { date?: string; page?: number; limit?: number }) {
+  /**
+   * Rekap absensi seluruh karyawan untuk admin HRD (view only).
+   * Mendukung mode periode:
+   * - all=true              -> seluruh data tanpa filter tanggal
+   * - startDate/endDate     -> rentang tanggal (kosong satu sisi -> pakai sisi lain)
+   * - date                  -> satu tanggal (kompatibilitas versi lama)
+   * - tanpa keduanya        -> default hari ini
+   * Diurutkan dari tanggal terbaru; dilengkapi statistik seluruh periode
+   * (bukan hanya halaman aktif).
+   */
+  async adminList(payload: {
+    date?: string;
+    startDate?: string;
+    endDate?: string;
+    all?: boolean;
+    page?: number;
+    limit?: number;
+  }) {
     const page = Math.max(1, Number(payload.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(payload.limit) || 20));
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(payload.date || '') ? payload.date : this.todayString();
+    const isValid = (d?: string) => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
 
-    const [records, total] = await this.repo
+    // tentukan rentang tanggal
+    let startDate: string | null = null;
+    let endDate: string | null = null;
+    if (payload.all !== true) {
+      if (isValid(payload.startDate) || isValid(payload.endDate)) {
+        startDate = isValid(payload.startDate) ? (payload.startDate as string) : (payload.endDate as string);
+        endDate = isValid(payload.endDate) ? (payload.endDate as string) : (payload.startDate as string);
+        if (startDate > endDate) [startDate, endDate] = [endDate, startDate];
+      } else if (isValid(payload.date)) {
+        startDate = payload.date as string;
+        endDate = payload.date as string;
+      } else {
+        startDate = this.todayString();
+        endDate = startDate;
+      }
+    }
+
+    const qb = this.repo
       .createQueryBuilder('a')
-      .where('a.workDate = :date', { date })
-      .orderBy('a.clockIn', 'ASC')
+      .orderBy('a.workDate', 'DESC')
+      .addOrderBy('a.clockIn', 'ASC');
+    if (startDate) {
+      qb.where('a.workDate >= :start AND a.workDate <= :end', { start: startDate, end: endDate });
+    }
+
+    const [records, total] = await qb
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
+
+    // statistik agregat seluruh periode (bukan hanya halaman aktif)
+    const statsQb = this.repo
+      .createQueryBuilder('a')
+      .select('COUNT(*)', 'total')
+      .addSelect('COALESCE(SUM(a.clock_in IS NOT NULL), 0)', 'masuk')
+      .addSelect('COALESCE(SUM(a.clock_out IS NOT NULL), 0)', 'pulang');
+    if (startDate) {
+      statsQb.where('a.workDate >= :start AND a.workDate <= :end', { start: startDate, end: endDate });
+    }
+    const statRows = (await statsQb.getRawMany()) as Array<{ total: string; masuk: string; pulang: string }>;
+    const st = statRows[0] || { total: '0', masuk: '0', pulang: '0' };
+    const masuk = Number(st.masuk);
+    const pulang = Number(st.pulang);
 
     return {
       items: records.map(toDto),
@@ -277,7 +330,14 @@ export class AttendanceService {
       page,
       limit,
       totalPages: Math.max(1, Math.ceil(total / limit)),
-      date,
+      startDate, // null ketika mode "semua"
+      endDate,
+      stats: {
+        total: Number(st.total),
+        masuk,
+        pulang,
+        bekerja: Math.max(0, masuk - pulang),
+      },
     };
   }
 

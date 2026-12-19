@@ -62,7 +62,16 @@ export class AttendanceController {
   }
 
   @MessagePattern({ cmd: 'attendance.admin_list' })
-  adminList(@Payload() payload: { date?: string; page?: number; limit?: number }) {
+  adminList(
+    @Payload() payload: {
+      date?: string;
+      startDate?: string;
+      endDate?: string;
+      all?: boolean;
+      page?: number;
+      limit?: number;
+    },
+  ) {
     return this.attendanceService.adminList(payload || {});
   }
 
