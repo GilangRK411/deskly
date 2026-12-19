@@ -16,6 +16,10 @@ interface CreateUserParams {
   email: string;
   password: string;
   phone?: string | null;
+  nip?: string | null;
+  jabatan?: string | null;
+  divisi?: string | null;
+  tanggalMasuk?: string | null;
   role?: 'admin' | 'karyawan';
 }
 
@@ -24,6 +28,10 @@ interface UpdateUserParams {
   fullName?: string;
   email?: string;
   phone?: string | null;
+  nip?: string | null;
+  jabatan?: string | null;
+  divisi?: string | null;
+  tanggalMasuk?: string | null;
   role?: 'admin' | 'karyawan';
   isActive?: boolean;
 }
@@ -56,6 +64,10 @@ export class UsersService {
     return this.userRepo.findOne({ where: { email: email.trim().toLowerCase() } });
   }
 
+  async findByNip(nip: string): Promise<User | null> {
+    return this.userRepo.findOne({ where: { nip: nip.trim() } });
+  }
+
   async byIds(ids: number[]): Promise<SafeUser[]> {
     if (!ids || ids.length === 0) return [];
     const users = await this.userRepo.findByIds(ids);
@@ -80,9 +92,12 @@ export class UsersService {
     const qb = this.userRepo.createQueryBuilder('u').orderBy('u.createdAt', 'DESC');
 
     if (search) {
-      qb.andWhere('(LOWER(u.fullName) LIKE :s OR LOWER(u.email) LIKE :s)', {
-        s: `%${search.toLowerCase()}%`,
-      });
+      qb.andWhere(
+        '(LOWER(u.fullName) LIKE :s OR LOWER(u.email) LIKE :s OR u.nip LIKE :s)',
+        {
+          s: `%${search.toLowerCase()}%`,
+        },
+      );
     }
 
     const [users, total] = await qb
@@ -105,11 +120,22 @@ export class UsersService {
     if (exists) {
       throw new RpcException({ code: 409, message: 'Email sudah terdaftar' });
     }
+    const nip = params.nip?.trim() || null;
+    if (nip) {
+      const nipExist = await this.findByNip(nip);
+      if (nipExist) {
+        throw new RpcException({ code: 409, message: 'NIP sudah dipakai karyawan lain' });
+      }
+    }
     const user = this.userRepo.create({
       fullName: params.fullName.trim(),
       email,
       passwordHash: await bcrypt.hash(params.password, 10),
       phone: params.phone ?? null,
+      nip,
+      jabatan: params.jabatan?.trim() || null,
+      divisi: params.divisi?.trim() || null,
+      tanggalMasuk: params.tanggalMasuk || null,
       role: params.role === 'admin' ? 'admin' : 'karyawan',
       isActive: true,
     });
@@ -126,8 +152,21 @@ export class UsersService {
       if (exists) throw new RpcException({ code: 409, message: 'Email sudah dipakai karyawan lain' });
       user.email = params.email.trim().toLowerCase();
     }
+    if (params.nip !== undefined) {
+      const nip = params.nip?.trim() || null;
+      if (nip && nip !== user.nip) {
+        const nipExist = await this.findByNip(nip);
+        if (nipExist) {
+          throw new RpcException({ code: 409, message: 'NIP sudah dipakai karyawan lain' });
+        }
+      }
+      user.nip = nip;
+    }
     if (params.fullName) user.fullName = params.fullName.trim();
     if (params.phone !== undefined) user.phone = params.phone ?? null;
+    if (params.jabatan !== undefined) user.jabatan = params.jabatan?.trim() || null;
+    if (params.divisi !== undefined) user.divisi = params.divisi?.trim() || null;
+    if (params.tanggalMasuk !== undefined) user.tanggalMasuk = params.tanggalMasuk || null;
     if (params.role) user.role = params.role;
     if (params.isActive !== undefined) user.isActive = params.isActive;
 

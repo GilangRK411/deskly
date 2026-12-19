@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   History,
   UserCircle,
+  BookOpenText,
   ShieldCheck,
   Users,
   LogOut,
@@ -22,6 +23,7 @@ export default function Sidebar({ open, onClose }) {
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/riwayat', label: 'Riwayat Absensi', icon: History },
     { to: '/profil', label: 'Profil Saya', icon: UserCircle },
+    { to: '/bantuan', label: 'Bantuan', icon: BookOpenText },
   ];
 
   const menuAdmin = [

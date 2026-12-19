@@ -7,13 +7,14 @@ import LoginPage from './pages/LoginPage.jsx';
 import DashboardPage from './pages/DashboardPage.jsx';
 import RiwayatPage from './pages/RiwayatPage.jsx';
 import ProfilPage from './pages/ProfilPage.jsx';
+import HelpPage from './pages/HelpPage.jsx';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage.jsx';
 import KelolaKaryawanPage from './pages/admin/KelolaKaryawanPage.jsx';
 
 /**
  * Struktur route:
  * /login                 -> publik
- * /  /riwayat  /profil   -> butuh login (karyawan & admin)
+ * /  /riwayat  /profil  /bantuan -> butuh login (karyawan & admin)
  * /admin  /admin/karyawan -> khusus role admin
  */
 export default function App() {
@@ -27,6 +28,7 @@ export default function App() {
             <Route path="/" element={<DashboardPage />} />
             <Route path="/riwayat" element={<RiwayatPage />} />
             <Route path="/profil" element={<ProfilPage />} />
+            <Route path="/bantuan" element={<HelpPage />} />
 
             <Route element={<AdminRoute />}>
               <Route path="/admin" element={<AdminDashboardPage />} />

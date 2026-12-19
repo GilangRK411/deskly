@@ -9,6 +9,8 @@ import {
   Mail,
   Phone,
   ShieldCheck,
+  CalendarClock,
+  Briefcase,
 } from 'lucide-react';
 import DashboardLayout from '../../components/layout/DashboardLayout.jsx';
 import Card, { CardHeader } from '../../components/ui/Card.jsx';
@@ -22,6 +24,7 @@ import Spinner from '../../components/ui/Spinner.jsx';
 import Pagination from '../../components/ui/Pagination.jsx';
 import Modal from '../../components/ui/Modal.jsx';
 import ConfirmModal from '../../components/ui/ConfirmModal.jsx';
+import UserAttendanceModal from '../../components/features/UserAttendanceModal.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { usersApi } from '../../api/index.js';
@@ -32,7 +35,23 @@ const ROLE_OPTS = [
   { value: 'admin', label: 'Admin' },
 ];
 
-const FORM_KOSONG = { fullName: '', email: '', phone: '', role: 'karyawan', password: '' };
+const STATUS_OPTS = [
+  { value: 'aktif', label: 'Aktif' },
+  { value: 'nonaktif', label: 'Nonaktif' },
+];
+
+const FORM_KOSONG = {
+  fullName: '',
+  email: '',
+  phone: '',
+  nip: '',
+  jabatan: '',
+  divisi: '',
+  tanggalMasuk: '',
+  role: 'karyawan',
+  status: 'aktif',
+  password: '',
+};
 
 export default function KelolaKaryawanPage() {
   const toast = useToast();
@@ -58,6 +77,9 @@ export default function KelolaKaryawanPage() {
   // hapus
   const [hapusUser, setHapusUser] = useState(null);
   const [hapusLoading, setHapusLoading] = useState(false);
+
+  // riwayat absensi per karyawan (view only)
+  const [riwayatUser, setRiwayatUser] = useState(null);
 
   const muat = useCallback(async () => {
     setLoading(true);
@@ -90,7 +112,18 @@ export default function KelolaKaryawanPage() {
 
   const bukaEdit = (u) => {
     setEditId(u.id);
-    setForm({ fullName: u.fullName, email: u.email, phone: u.phone || '', role: u.role, password: '' });
+    setForm({
+      fullName: u.fullName,
+      email: u.email,
+      phone: u.phone || '',
+      nip: u.nip || '',
+      jabatan: u.jabatan || '',
+      divisi: u.divisi || '',
+      tanggalMasuk: u.tanggalMasuk || '',
+      role: u.role,
+      status: u.isActive ? 'aktif' : 'nonaktif',
+      password: '',
+    });
     setFormError('');
     setFormOpen(true);
   };
@@ -106,28 +139,31 @@ export default function KelolaKaryawanPage() {
       setFormError('Format email tidak valid');
       return;
     }
+    if (form.nip.trim() && !/^[A-Za-z0-9-]{3,20}$/.test(form.nip.trim())) {
+      setFormError('NIP 3-20 karakter (huruf, angka, tanda hubung)');
+      return;
+    }
     if (!editId && form.password.length < 6) {
       setFormError('Password minimal 6 karakter');
       return;
     }
     setMenyimpan(true);
     try {
+      const dataMaster = {
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim() || null,
+        nip: form.nip.trim() || null,
+        jabatan: form.jabatan.trim() || null,
+        divisi: form.divisi.trim() || null,
+        tanggalMasuk: form.tanggalMasuk || null,
+        role: form.role,
+      };
       if (editId) {
-        await usersApi.update(editId, {
-          fullName: form.fullName.trim(),
-          email: form.email.trim(),
-          phone: form.phone.trim() || null,
-          role: form.role,
-        });
+        await usersApi.update(editId, { ...dataMaster, isActive: form.status === 'aktif' });
         toast.success('Data karyawan berhasil diperbarui');
       } else {
-        await usersApi.create({
-          fullName: form.fullName.trim(),
-          email: form.email.trim(),
-          password: form.password,
-          phone: form.phone.trim() || null,
-          role: form.role,
-        });
+        await usersApi.create({ ...dataMaster, password: form.password });
         toast.success('Karyawan baru berhasil ditambahkan');
       }
       setFormOpen(false);
@@ -218,6 +254,7 @@ export default function KelolaKaryawanPage() {
                   <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
                     <th className="px-5 py-3 font-bold">Karyawan</th>
                     <th className="px-3 py-3 font-bold">Kontak</th>
+                    <th className="px-3 py-3 font-bold">Jabatan / Divisi</th>
                     <th className="px-3 py-3 font-bold">Role</th>
                     <th className="px-3 py-3 font-bold">Status</th>
                     <th className="px-5 py-3 text-right font-bold">Aksi</th>
@@ -234,13 +271,23 @@ export default function KelolaKaryawanPage() {
                               {u.fullName}
                               {u.id === saya?.id && <span className="ml-1.5 rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-600">Anda</span>}
                             </p>
-                            <p className="text-[11px] text-slate-400">ID #{u.id}</p>
+                            <p className="text-[11px] text-slate-400">{u.nip ? `NIP ${u.nip}` : `ID #${u.id}`}</p>
                           </div>
                         </div>
                       </td>
                       <td className="px-3 py-3.5">
                         <p className="flex items-center gap-1.5 text-xs text-slate-600"><Mail size={12} className="text-slate-400" />{u.email}</p>
                         <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400"><Phone size={12} />{u.phone || '-'}</p>
+                      </td>
+                      <td className="px-3 py-3.5">
+                        {u.jabatan || u.divisi ? (
+                          <>
+                            <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-600"><Briefcase size={12} className="text-slate-400" />{u.jabatan || '-'}</p>
+                            <p className="mt-0.5 pl-[18px] text-[11px] text-slate-400">{u.divisi || '-'}{u.tanggalMasuk ? ` · sejak ${u.tanggalMasuk.split('-').reverse().join('/')}` : ''}</p>
+                          </>
+                        ) : (
+                          <span className="text-xs text-slate-300">-</span>
+                        )}
                       </td>
                       <td className="px-3 py-3.5">
                         <Badge kind={u.role === 'admin' ? 'selesai' : 'bekerja'}>
@@ -255,6 +302,9 @@ export default function KelolaKaryawanPage() {
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center justify-end gap-1">
+                          <button onClick={() => setRiwayatUser(u)} className="rounded-lg p-2 text-slate-400 transition hover:bg-sky-50 hover:text-sky-600" title="Riwayat absensi (view only)">
+                            <CalendarClock size={15} />
+                          </button>
                           <button onClick={() => bukaEdit(u)} className="rounded-lg p-2 text-slate-400 transition hover:bg-brand-50 hover:text-brand-600" title="Edit data">
                             <Pencil size={15} />
                           </button>
@@ -294,11 +344,30 @@ export default function KelolaKaryawanPage() {
               {formError}
             </div>
           )}
-          <Input label="Nama Lengkap" value={form.fullName} onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value }))} placeholder="mis. Rina Marlina" required />
-          <Input label="Email" type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} placeholder="nama@perusahaan.id" required />
+
+          <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Identitas</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input label="No. Telepon" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="08xx-xxxx-xxxx" />
+            <Input label="Nama Lengkap" value={form.fullName} onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value }))} placeholder="mis. Rina Marlina" required />
+            <Input label="NIP" value={form.nip} onChange={(e) => setForm((f) => ({ ...f, nip: e.target.value }))} placeholder="mis. EMP-005" hint="3-20 karakter, unik, boleh kosong" />
+          </div>
+
+          <p className="pt-1 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Kepegawaian</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input label="Jabatan" value={form.jabatan} onChange={(e) => setForm((f) => ({ ...f, jabatan: e.target.value }))} placeholder="mis. Staff IT" />
+            <Input label="Divisi" value={form.divisi} onChange={(e) => setForm((f) => ({ ...f, divisi: e.target.value }))} placeholder="mis. Teknologi" />
+            <Input label="Tanggal Masuk" type="date" value={form.tanggalMasuk} onChange={(e) => setForm((f) => ({ ...f, tanggalMasuk: e.target.value }))} />
             <Select label="Role" value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))} options={ROLE_OPTS} />
+          </div>
+
+          <p className="pt-1 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Kontak & Akun</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input label="Email" type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} placeholder="nama@perusahaan.id" required />
+            <Input label="No. Telepon" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="08xx-xxxx-xxxx" />
+            {editId ? (
+              <Select label="Status Akun" value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))} options={STATUS_OPTS} />
+            ) : (
+              <div />
+            )}
           </div>
           {!editId && (
             <Input
@@ -360,6 +429,9 @@ export default function KelolaKaryawanPage() {
         confirmLabel="Ya, Hapus"
         message={`Hapus akun ${hapusUser?.fullName || ''} (${hapusUser?.email || ''})? Seluruh riwayat absensi akun ini juga akan terhapus.`}
       />
+
+      {/* ==== modal riwayat absensi (view only) ==== */}
+      <UserAttendanceModal user={riwayatUser} open={!!riwayatUser} onClose={() => setRiwayatUser(null)} />
     </DashboardLayout>
   );
 }

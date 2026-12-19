@@ -34,6 +34,10 @@ export class UsersController {
       email: string;
       password: string;
       phone?: string | null;
+      nip?: string | null;
+      jabatan?: string | null;
+      divisi?: string | null;
+      tanggalMasuk?: string | null;
       role?: 'admin' | 'karyawan';
     },
   ) {
@@ -48,6 +52,10 @@ export class UsersController {
       fullName?: string;
       email?: string;
       phone?: string | null;
+      nip?: string | null;
+      jabatan?: string | null;
+      divisi?: string | null;
+      tanggalMasuk?: string | null;
       role?: 'admin' | 'karyawan';
       isActive?: boolean;
     },

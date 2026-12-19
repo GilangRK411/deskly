@@ -55,7 +55,9 @@ export const usersApi = {
 export const adminApi = {
   overview: () => client.get('/admin/overview'),
   attendances: (params = {}) => client.get('/admin/attendances', { params }),
-  removeAttendance: (id) => client.delete(`/admin/attendances/${id}`),
+  /** Riwayat absensi lengkap satu karyawan (view only) */
+  userAttendances: (userId, params = {}) =>
+    client.get(`/admin/attendances/user/${userId}`, { params }),
 };
 
 /** URL foto absensi (disajikan gateway dari folder uploads) */

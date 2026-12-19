@@ -5,7 +5,8 @@ import {
   Timer,
   LogOut,
   CalendarRange,
-  Trash2,
+  CalendarClock,
+  Eye,
 } from 'lucide-react';
 import DashboardLayout from '../../components/layout/DashboardLayout.jsx';
 import StatCard from '../../components/features/StatCard.jsx';
@@ -17,20 +18,24 @@ import EmptyState from '../../components/ui/EmptyState.jsx';
 import Spinner from '../../components/ui/Spinner.jsx';
 import Pagination from '../../components/ui/Pagination.jsx';
 import Avatar from '../../components/ui/Avatar.jsx';
-import ConfirmModal from '../../components/ui/ConfirmModal.jsx';
+import UserAttendanceModal from '../../components/features/UserAttendanceModal.jsx';
 import { PhotoThumb } from '../../components/features/PhotoLightbox.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { adminApi } from '../../api/index.js';
 import { getErrorMessage } from '../../api/client.js';
 import { jamStr, tanggalStr, durasiStr } from '../../utils/format.js';
 
+/**
+ * Monitoring Absensi (admin HRD) - kontrol VIEW ONLY:
+ * statistik, rekap per tanggal, foto bukti, dan riwayat lengkap
+ * per karyawan. Tidak ada aksi ubah/hapus terhadap data absensi.
+ */
 export default function AdminDashboardPage() {
   const toast = useToast();
   const [tanggal, setTanggal] = useState('');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [hapus, setHapus] = useState(null); // record yang akan dihapus
-  const [menghapus, setMenghapus] = useState(false);
+  const [riwayatUser, setRiwayatUser] = useState(null); // karyawan yang riwayatnya dibuka
 
   const muat = useCallback(async () => {
     setLoading(true);
@@ -47,20 +52,6 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     muat();
   }, [muat]);
-
-  const konfirmasiHapus = async () => {
-    setMenghapus(true);
-    try {
-      await adminApi.removeAttendance(hapus.id);
-      toast.success('Data absensi berhasil dihapus');
-      setHapus(null);
-      muat();
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    } finally {
-      setMenghapus(false);
-    }
-  };
 
   const statistik = (() => {
     const items = data?.items || [];
@@ -88,7 +79,7 @@ export default function AdminDashboardPage() {
       <Card className="mt-6">
         <CardHeader
           title="Rekap Absensi Harian"
-          subtitle="Data seluruh karyawan pada tanggal terpilih"
+          subtitle="Data seluruh karyawan pada tanggal terpilih — view only"
           action={
             <div className="flex items-center gap-2.5">
               <Input
@@ -128,7 +119,7 @@ export default function AdminDashboardPage() {
                     <th className="px-3 py-3 font-bold">Durasi</th>
                     <th className="px-3 py-3 font-bold">Status</th>
                     <th className="px-3 py-3 font-bold">Foto</th>
-                    <th className="px-5 py-3 text-right font-bold">Aksi</th>
+                    <th className="px-5 py-3 text-right font-bold">Riwayat</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -139,7 +130,10 @@ export default function AdminDashboardPage() {
                           <Avatar nama={r.fullName} size="sm" />
                           <div>
                             <p className="font-semibold text-slate-700">{r.fullName}</p>
-                            <p className="text-[11px] text-slate-400">{tanggalStr(r.workDate)}</p>
+                            <p className="text-[11px] text-slate-400">
+                              {(r.jabatan || r.divisi) && `${[r.jabatan, r.divisi].filter(Boolean).join(' · ')} — `}
+                              {tanggalStr(r.workDate)}
+                            </p>
                           </div>
                         </div>
                       </td>
@@ -155,11 +149,12 @@ export default function AdminDashboardPage() {
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <button
-                          onClick={() => setHapus(r)}
-                          className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                          title="Hapus data absensi"
+                          onClick={() => setRiwayatUser({ id: r.userId, fullName: r.fullName, nip: r.nip, jabatan: r.jabatan, divisi: r.divisi })}
+                          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-sky-600 transition hover:bg-sky-50"
+                          title="Lihat riwayat absensi lengkap karyawan ini"
                         >
-                          <Trash2 size={15} />
+                          <CalendarClock size={14} />
+                          Lihat
                         </button>
                       </td>
                     </tr>
@@ -172,15 +167,12 @@ export default function AdminDashboardPage() {
         )}
       </Card>
 
-      <ConfirmModal
-        open={!!hapus}
-        onClose={() => setHapus(null)}
-        onConfirm={konfirmasiHapus}
-        loading={menghapus}
-        title="Hapus Data Absensi"
-        confirmLabel="Ya, Hapus"
-        message={`Hapus data absensi ${hapus?.fullName || ''} tanggal ${hapus ? tanggalStr(hapus.workDate) : ''}? Tindakan ini tidak dapat dibatalkan.`}
-      />
+      <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-xs text-slate-400">
+        <Eye size={13} /> Kontrol absensi bersifat lihat-saja (view only) — data absensi karyawan tidak dapat diubah oleh admin HRD.
+      </p>
+
+      {/* modal riwayat lengkap per karyawan (view only) */}
+      <UserAttendanceModal user={riwayatUser} open={!!riwayatUser} onClose={() => setRiwayatUser(null)} />
     </DashboardLayout>
   );
 }

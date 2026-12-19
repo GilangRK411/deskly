@@ -281,19 +281,35 @@ export class AttendanceService {
     };
   }
 
-  async remove(id: number): Promise<{ success: boolean }> {
-    const record = await this.repo.findOne({ where: { id } });
-    if (!record) {
-      throw new RpcException({ code: 404, message: 'Data absensi tidak ditemukan' });
+  /**
+   * Riwayat absensi satu karyawan untuk admin HRD (kontrol view-only):
+   * filter opsional per bulan, urut terbaru, dipaginasi.
+   */
+  async adminHistory(payload: { userId: number; month?: string; page?: number; limit?: number }) {
+    const page = Math.max(1, Number(payload.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(payload.limit) || 10));
+    const month = /^\d{4}-\d{2}$/.test(payload.month || '') ? payload.month : null;
+
+    const qb = this.repo
+      .createQueryBuilder('a')
+      .where('a.userId = :userId', { userId: payload.userId })
+      .orderBy('a.workDate', 'DESC');
+
+    if (month) {
+      qb.andWhere('a.workDate LIKE :m', { m: `${month}%` });
     }
-    // hapus juga file foto dari disk
-    for (const f of [record.clockInPhoto, record.clockOutPhoto]) {
-      if (f) {
-        const fp = path.join(this.uploadDir, f);
-        if (fs.existsSync(fp)) fs.unlinkSync(fp);
-      }
-    }
-    await this.repo.delete(id);
-    return { success: true };
+
+    const [records, total] = await qb
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    return {
+      items: records.map(toDto),
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
   }
 }

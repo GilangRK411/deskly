@@ -66,8 +66,10 @@ export class AttendanceController {
     return this.attendanceService.adminList(payload || {});
   }
 
-  @MessagePattern({ cmd: 'attendance.delete' })
-  remove(@Payload() payload: { id: number }) {
-    return this.attendanceService.remove(payload.id);
+  @MessagePattern({ cmd: 'attendance.admin_history' })
+  adminHistory(
+    @Payload() payload: { userId: number; month?: string; page?: number; limit?: number },
+  ) {
+    return this.attendanceService.adminHistory(payload || {});
   }
 }

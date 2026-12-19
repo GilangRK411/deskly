@@ -27,10 +27,22 @@ const DB = {
 };
 
 const AKUN = [
-  { prefix: 'admin', nama: 'Dewi Lestari', email: 'admin@absensi.id', password: 'Admin#123', role: 'admin', phone: '0812-1000-0001' },
-  { prefix: 'budi', nama: 'Budi Santoso', email: 'budi@absensi.id', password: 'Karyawan#123', role: 'karyawan', phone: '0812-1000-0002' },
-  { prefix: 'siti', nama: 'Siti Rahmawati', email: 'siti@absensi.id', password: 'Karyawan#123', role: 'karyawan', phone: '0812-1000-0003' },
-  { prefix: 'andi', nama: 'Andi Wijaya', email: 'andi@absensi.id', password: 'Karyawan#123', role: 'karyawan', phone: '0812-1000-0004' },
+  {
+    prefix: 'admin', nama: 'Dewi Lestari', email: 'admin@absensi.id', password: 'Admin#123', role: 'admin', phone: '0812-1000-0001',
+    nip: 'EMP-001', jabatan: 'HR Manager', divisi: 'Human Resources', tanggalMasuk: '2023-01-09',
+  },
+  {
+    prefix: 'budi', nama: 'Budi Santoso', email: 'budi@absensi.id', password: 'Karyawan#123', role: 'karyawan', phone: '0812-1000-0002',
+    nip: 'EMP-002', jabatan: 'Frontend Developer', divisi: 'Teknologi', tanggalMasuk: '2023-03-15',
+  },
+  {
+    prefix: 'siti', nama: 'Siti Rahmawati', email: 'siti@absensi.id', password: 'Karyawan#123', role: 'karyawan', phone: '0812-1000-0003',
+    nip: 'EMP-003', jabatan: 'UI/UX Designer', divisi: 'Produk', tanggalMasuk: '2023-06-01',
+  },
+  {
+    prefix: 'andi', nama: 'Andi Wijaya', email: 'andi@absensi.id', password: 'Karyawan#123', role: 'karyawan', phone: '0812-1000-0004',
+    nip: 'EMP-004', jabatan: 'Backend Developer', divisi: 'Teknologi', tanggalMasuk: '2024-01-08',
+  },
 ];
 
 /** Buat database bila belum ada (koneksi tanpa memilih database dulu). */
@@ -57,12 +69,17 @@ async function ensureTables(conn) {
       \`email\` VARCHAR(150) NOT NULL,
       \`password_hash\` VARCHAR(255) NOT NULL,
       \`phone\` VARCHAR(20) NULL,
+      \`nip\` VARCHAR(20) NULL,
+      \`jabatan\` VARCHAR(100) NULL,
+      \`divisi\` VARCHAR(100) NULL,
+      \`tanggal_masuk\` DATE NULL,
       \`role\` ENUM('admin','karyawan') NOT NULL DEFAULT 'karyawan',
       \`is_active\` TINYINT(1) NOT NULL DEFAULT 1,
       \`created_at\` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
       \`updated_at\` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
       PRIMARY KEY (\`id\`),
-      UNIQUE INDEX \`uq_users_email\` (\`email\`)
+      UNIQUE INDEX \`uq_users_email\` (\`email\`),
+      UNIQUE INDEX \`uq_users_nip\` (\`nip\`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
 
   await conn.query(`
@@ -88,25 +105,59 @@ async function ensureTables(conn) {
   console.log('[tabel] users & attendances siap');
 }
 
+/** Tambahkan kolom bila belum ada (untuk database lama yang sudah terlanjur dibuat). */
+async function ensureColumn(conn, table, column, ddl) {
+  const [rows] = await conn.execute(
+    `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    [DB.database, table, column],
+  );
+  if (rows[0].n === 0) {
+    await conn.execute(`ALTER TABLE \`${table}\` ADD COLUMN ${ddl}`);
+    console.log(`[skema] kolom ${table}.${column} ditambahkan`);
+  }
+}
+
+/** Tambahkan unique index bila belum ada. */
+async function ensureUniqueIndex(conn, table, indexName, column) {
+  const [rows] = await conn.execute(
+    `SELECT COUNT(*) AS n FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ?`,
+    [DB.database, table, indexName],
+  );
+  if (rows[0].n === 0) {
+    await conn.execute(`ALTER TABLE \`${table}\` ADD UNIQUE INDEX \`${indexName}\` (\`${column}\`)`);
+    console.log(`[skema] unique index ${indexName} ditambahkan`);
+  }
+}
+
 async function main() {
   await ensureDatabase();
   const conn = await createConnection(DB);
   await ensureTables(conn);
+
+  // pastikan kolom data master ada (database lama vs. skema baru)
+  await ensureColumn(conn, 'users', 'nip', '`nip` VARCHAR(20) NULL');
+  await ensureColumn(conn, 'users', 'jabatan', '`jabatan` VARCHAR(100) NULL');
+  await ensureColumn(conn, 'users', 'divisi', '`divisi` VARCHAR(100) NULL');
+  await ensureColumn(conn, 'users', 'tanggal_masuk', '`tanggal_masuk` DATE NULL');
+  await ensureUniqueIndex(conn, 'users', 'uq_users_nip', 'nip');
 
   // 1) Insert users (idempoten via ON DUPLICATE KEY)
   const idByPrefix = {};
   for (const akun of AKUN) {
     const hash = await bcrypt.hash(akun.password, 10);
     await conn.execute(
-      `INSERT INTO users (full_name, email, password_hash, phone, role, is_active)
-       VALUES (?, ?, ?, ?, ?, 1)
+      `INSERT INTO users (full_name, email, password_hash, phone, nip, jabatan, divisi, tanggal_masuk, role, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
        ON DUPLICATE KEY UPDATE full_name = VALUES(full_name), password_hash = VALUES(password_hash),
-         phone = VALUES(phone), role = VALUES(role)`,
-      [akun.nama, akun.email, hash, akun.phone, akun.role],
+         phone = VALUES(phone), nip = VALUES(nip), jabatan = VALUES(jabatan), divisi = VALUES(divisi),
+         tanggal_masuk = VALUES(tanggal_masuk), role = VALUES(role)`,
+      [akun.nama, akun.email, hash, akun.phone, akun.nip, akun.jabatan, akun.divisi, akun.tanggalMasuk, akun.role],
     );
     const [rows] = await conn.execute('SELECT id FROM users WHERE email = ?', [akun.email]);
     idByPrefix[akun.prefix] = rows[0].id;
-    console.log(`[users] ${akun.email} (id=${rows[0].id}, role=${akun.role})`);
+    console.log(`[users] ${akun.email} (id=${rows[0].id}, role=${akun.role}, nip=${akun.nip})`);
   }
 
   // 2) Insert riwayat absensi dari manifest (INSERT IGNORE -> idempoten)

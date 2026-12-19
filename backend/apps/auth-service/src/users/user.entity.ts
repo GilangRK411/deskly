@@ -13,6 +13,7 @@ import {
  */
 @Entity('users')
 @Index('uq_users_email', ['email'], { unique: true })
+@Index('uq_users_nip', ['nip'], { unique: true })
 export class User {
   @PrimaryGeneratedColumn({ type: 'int', unsigned: true })
   id: number;
@@ -28,6 +29,19 @@ export class User {
 
   @Column({ type: 'varchar', length: 20, nullable: true })
   phone: string | null;
+
+  /** Data master karyawan (boleh kosong, unik bila diisi) */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  nip: string | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  jabatan: string | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  divisi: string | null;
+
+  @Column({ name: 'tanggal_masuk', type: 'date', nullable: true })
+  tanggalMasuk: string | null;
 
   @Column({ type: 'enum', enum: ['admin', 'karyawan'], default: 'karyawan' })
   role: 'admin' | 'karyawan';
@@ -48,6 +62,10 @@ export interface SafeUser {
   fullName: string;
   email: string;
   phone: string | null;
+  nip: string | null;
+  jabatan: string | null;
+  divisi: string | null;
+  tanggalMasuk: string | null;
   role: 'admin' | 'karyawan';
   isActive: boolean;
   createdAt: string;
@@ -59,6 +77,10 @@ export function toSafeUser(user: User): SafeUser {
     fullName: user.fullName,
     email: user.email,
     phone: user.phone ?? null,
+    nip: user.nip ?? null,
+    jabatan: user.jabatan ?? null,
+    divisi: user.divisi ?? null,
+    tanggalMasuk: user.tanggalMasuk ?? null,
     role: user.role,
     isActive: !!user.isActive,
     createdAt: user.createdAt instanceof Date ? user.createdAt.toISOString() : String(user.createdAt),
