@@ -16,7 +16,7 @@ import {
 import DashboardLayout from '../../components/layout/DashboardLayout.jsx';
 import StatCard from '../../components/features/StatCard.jsx';
 import Card, { CardHeader } from '../../components/ui/Card.jsx';
-import Badge from '../../components/ui/Badge.jsx';
+import StatusBadge from '../../components/ui/StatusBadge.jsx';
 import Button from '../../components/ui/Button.jsx';
 import Input from '../../components/ui/Input.jsx';
 import EmptyState from '../../components/ui/EmptyState.jsx';
@@ -244,7 +244,7 @@ export default function AdminDashboardPage() {
                       <td className="tabular-nums whitespace-nowrap px-3 py-3.5 text-slate-600">{jamStr(r.clockIn)}</td>
                       <td className="tabular-nums whitespace-nowrap px-3 py-3.5 text-slate-600">{jamStr(r.clockOut)}</td>
                       <td className="whitespace-nowrap px-3 py-3.5 text-slate-600">{durasiStr(r.workDuration)}</td>
-                      <td className="px-3 py-3.5">{r.status ? <Badge kind={r.status} /> : <Badge kind="belum" />}</td>
+                      <td className="px-3 py-3.5"><StatusBadge status={r.status} lateMinutes={r.lateMinutes} /></td>
                       <td className="px-3 py-3.5">
                         <div className="flex items-center gap-1.5">
                           <PhotoThumb src={r.clockInPhoto} caption={`${r.fullName} - masuk`} size="sm" />

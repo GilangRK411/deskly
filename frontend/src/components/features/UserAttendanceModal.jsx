@@ -3,7 +3,7 @@ import dayjs from 'dayjs';
 import { CalendarRange, Eye } from 'lucide-react';
 import Modal from '../ui/Modal.jsx';
 import Select from '../ui/Select.jsx';
-import Badge from '../ui/Badge.jsx';
+import StatusBadge from '../ui/StatusBadge.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
 import Spinner from '../ui/Spinner.jsx';
 import Pagination from '../ui/Pagination.jsx';
@@ -141,7 +141,7 @@ export default function UserAttendanceModal({ user, open, onClose }) {
                           <td className="tabular-nums whitespace-nowrap px-3 py-2.5 text-slate-600">{jamStr(r.clockIn)}</td>
                           <td className="tabular-nums whitespace-nowrap px-3 py-2.5 text-slate-600">{jamStr(r.clockOut)}</td>
                           <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">{durasiStr(r.workDuration)}</td>
-                          <td className="px-3 py-2.5">{r.status ? <Badge kind={r.status} /> : <Badge kind="belum" />}</td>
+                          <td className="px-3 py-2.5"><StatusBadge status={r.status} lateMinutes={r.lateMinutes} /></td>
                           <td className="px-3.5 py-2.5">
                             <div className="flex items-center gap-1.5">
                               <PhotoThumb src={r.clockInPhoto} caption={`${user.fullName} — masuk`} size="sm" />

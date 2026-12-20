@@ -15,7 +15,7 @@ import StatCard from '../components/features/StatCard.jsx';
 import WeeklyChart from '../components/features/WeeklyChart.jsx';
 import PhotoCaptureModal from '../components/features/PhotoCaptureModal.jsx';
 import { PhotoThumb } from '../components/features/PhotoLightbox.jsx';
-import Badge from '../components/ui/Badge.jsx';
+import StatusBadge from '../components/ui/StatusBadge.jsx';
 import Button from '../components/ui/Button.jsx';
 import Card, { CardHeader } from '../components/ui/Card.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
@@ -25,7 +25,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import { useClock, parseWib } from '../hooks/useClock.js';
 import { attendanceApi } from '../api/index.js';
 import { getErrorMessage } from '../api/client.js';
-import { jamStr, tanggalStr, durasiStr, jamDesimal, sapaan, STATUS } from '../utils/format.js';
+import { jamStr, tanggalStr, durasiStr, jamDesimal, sapaan, STATUS, terlambatStr } from '../utils/format.js';
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -117,7 +117,20 @@ export default function DashboardPage() {
                 <span className={`h-1.5 w-1.5 rounded-full ${statusHariIni === 'belum' ? 'bg-white/60' : 'bg-current animate-pulse'}`} />
                 {STATUS[statusHariIni].label}
               </span>
-              {today?.status && <span className="rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold">{STATUS[today.status].label}</span>}
+              {today?.status && (
+                <span
+                  className="rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold"
+                  title={
+                    today.status === 'terlambat' && terlambatStr(today.lateMinutes)
+                      ? `Terlambat ${durasiStr(today.lateMinutes)} dari jam masuk 08:00 WIB`
+                      : undefined
+                  }
+                >
+                  {today.status === 'terlambat' && terlambatStr(today.lateMinutes)
+                    ? `Terlambat ${terlambatStr(today.lateMinutes)}`
+                    : STATUS[today.status].label}
+                </span>
+              )}
               <span className="text-[11px] font-medium text-brand-200">Jam kerja mulai 08:00 WIB</span>
             </div>
           </div>
@@ -225,7 +238,7 @@ export default function DashboardPage() {
                       <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-700">{tanggalStr(r.workDate)}</td>
                       <td className="tabular-nums whitespace-nowrap px-2.5 py-3 text-slate-600">{jamStr(r.clockIn)}</td>
                       <td className="tabular-nums whitespace-nowrap px-2.5 py-3 text-slate-600">{jamStr(r.clockOut)}</td>
-                      <td className="px-2.5 py-3">{r.status ? <Badge kind={r.status} /> : <Badge kind="belum" />}</td>
+                      <td className="px-2.5 py-3"><StatusBadge status={r.status} lateMinutes={r.lateMinutes} /></td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1.5">
                           <PhotoThumb src={r.clockInPhoto} caption={`Masuk ${tanggalStr(r.workDate, true)}`} size="sm" />

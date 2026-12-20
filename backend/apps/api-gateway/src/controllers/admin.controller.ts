@@ -24,6 +24,8 @@ interface AttendanceItem {
   noteOut: string | null;
   status: 'tepat_waktu' | 'terlambat' | null;
   workDuration: number | null;
+  /** menit keterlambatan dari jam mulai kerja (hanya bila status terlambat) */
+  lateMinutes: number | null;
 }
 
 interface UserInfo {

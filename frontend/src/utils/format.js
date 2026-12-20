@@ -38,6 +38,21 @@ export function jamDesimal(menit) {
   return (menit / 60).toLocaleString('id-ID', { maximumFractionDigits: 1 });
 }
 
+/**
+ * menit keterlambatan -> keterangan ringkas untuk badge,
+ * mis. 15 -> "15 mnt", 60 -> "1 j", 95 -> "1 j 35 m".
+ * Mengembalikan string kosong bila menit tidak valid.
+ */
+export function terlambatStr(menit) {
+  if (menit == null || isNaN(menit) || menit < 1) return '';
+  const m = Math.round(menit);
+  const j = Math.floor(m / 60);
+  const sisa = m % 60;
+  if (j === 0) return `${sisa} mnt`;
+  if (sisa === 0) return `${j} j`;
+  return `${j} j ${sisa} m`;
+}
+
 /** inisial nama untuk avatar, mis. "Budi Santoso" -> "BS" */
 export function inisial(nama) {
   if (!nama) return '?';

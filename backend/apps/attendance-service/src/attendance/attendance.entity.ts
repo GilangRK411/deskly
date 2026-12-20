@@ -71,6 +71,8 @@ export interface AttendanceDto {
   noteOut: string | null;
   status: 'tepat_waktu' | 'terlambat' | null;
   workDuration: number | null;
+  /** Menit keterlambatan dari jam mulai kerja - hanya terisi bila status terlambat */
+  lateMinutes: number | null;
 }
 
 export function toDto(a: Attendance): AttendanceDto {
@@ -86,7 +88,20 @@ export function toDto(a: Attendance): AttendanceDto {
     noteOut: a.noteOut,
     status: a.status,
     workDuration: a.workDuration,
+    lateMinutes: hitungLateMinutes(a),
   };
+}
+
+/**
+ * Menit keterlambatan dari jam mulai kerja (WORK_START_HOUR, default 08:00).
+ * Hanya dihitung untuk status terlambat; dibulatkan ke atas minimal 1 menit
+ * (jam 08:00:30 -> 1 menit, 08:15:10 -> 16 menit).
+ */
+function hitungLateMinutes(a: Attendance): number | null {
+  if (a.status !== 'terlambat' || !a.clockIn) return null;
+  const mulai = new Date(a.clockIn);
+  mulai.setHours(Number(process.env.WORK_START_HOUR || 8), 0, 0, 0);
+  return Math.max(1, Math.ceil((a.clockIn.getTime() - mulai.getTime()) / 60000));
 }
 
 /** Format Date -> 'YYYY-MM-DD HH:mm:ss' (string waktu lokal proses = WIB) */

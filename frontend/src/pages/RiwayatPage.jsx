@@ -5,7 +5,7 @@ import DashboardLayout from '../components/layout/DashboardLayout.jsx';
 import Card, { CardHeader } from '../components/ui/Card.jsx';
 import Button from '../components/ui/Button.jsx';
 import Select from '../components/ui/Select.jsx';
-import Badge from '../components/ui/Badge.jsx';
+import StatusBadge from '../components/ui/StatusBadge.jsx';
 import EmptyState from '../components/ui/EmptyState.jsx';
 import Spinner from '../components/ui/Spinner.jsx';
 import Pagination from '../components/ui/Pagination.jsx';
@@ -155,7 +155,7 @@ export default function RiwayatPage() {
                       <td className="tabular-nums whitespace-nowrap px-3 py-3.5 text-slate-600">{jamStr(r.clockIn)}</td>
                       <td className="tabular-nums whitespace-nowrap px-3 py-3.5 text-slate-600">{jamStr(r.clockOut)}</td>
                       <td className="whitespace-nowrap px-3 py-3.5 text-slate-600">{durasiStr(r.workDuration)}</td>
-                      <td className="px-3 py-3.5">{r.status ? <Badge kind={r.status} /> : <Badge kind="belum" />}</td>
+                      <td className="px-3 py-3.5"><StatusBadge status={r.status} lateMinutes={r.lateMinutes} /></td>
                       <td className="px-3 py-3.5">
                         <div className="flex items-center gap-1.5">
                           <PhotoThumb src={r.clockInPhoto} caption={`Masuk ${tanggalStr(r.workDate, true)}`} />
@@ -179,7 +179,7 @@ export default function RiwayatPage() {
                 <div key={r.id} className="px-5 py-4">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-bold text-slate-700">{tanggalStr(r.workDate, true)}</p>
-                    {r.status ? <Badge kind={r.status} /> : <Badge kind="belum" />}
+                    <StatusBadge status={r.status} lateMinutes={r.lateMinutes} />
                   </div>
                   <div className="mt-2 flex items-center gap-4 text-xs text-slate-600">
                     <span>Masuk <b className="tabular-nums">{jamStr(r.clockIn)}</b></span>
