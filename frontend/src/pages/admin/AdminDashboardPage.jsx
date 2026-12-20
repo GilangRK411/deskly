@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import {
   Users,
@@ -17,6 +17,7 @@ import DashboardLayout from '../../components/layout/DashboardLayout.jsx';
 import StatCard from '../../components/features/StatCard.jsx';
 import Card, { CardHeader } from '../../components/ui/Card.jsx';
 import Badge from '../../components/ui/Badge.jsx';
+import Button from '../../components/ui/Button.jsx';
 import Input from '../../components/ui/Input.jsx';
 import EmptyState from '../../components/ui/EmptyState.jsx';
 import Spinner from '../../components/ui/Spinner.jsx';
@@ -54,8 +55,10 @@ export default function AdminDashboardPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [riwayatUser, setRiwayatUser] = useState(null); // karyawan yang riwayatnya dibuka
+  const reqSeq = useRef(0); // penanda request terbaru (cegah respons basi menimpa data baru)
 
   const muat = useCallback(async () => {
+    const seq = ++reqSeq.current;
     setLoading(true);
     try {
       const params = { mode, page, limit: 20 };
@@ -64,11 +67,21 @@ export default function AdminDashboardPage() {
         if (sampaiTanggal) params.end = sampaiTanggal;
       }
       const res = await adminApi.attendances(params);
+      if (seq !== reqSeq.current) return; // sudah ada filter lebih baru - abaikan respons lama
       setData(res.data);
+      // deteksi backend lama: respon tanpa "stats"/"startDate" berarti service
+      // belum di-build ulang sehingga parameter mode tidak dikenal (selalu hari ini)
+      if (res.data && res.data.stats === undefined) {
+        toast.show({
+          type: 'info',
+          duration: 7000,
+          message: 'Backend belum versi terbaru: mode filter belum aktif. Jalankan npm run build lalu restart service backend.',
+        });
+      }
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      if (seq === reqSeq.current) toast.error(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   }, [mode, page, dariTanggal, sampaiTanggal, toast]);
 
@@ -175,8 +188,26 @@ export default function AdminDashboardPage() {
         ) : !data?.items?.length ? (
           <EmptyState
             icon={CalendarRange}
-            title="Belum ada absensi"
-            description="Belum ada karyawan yang absen pada periode ini."
+            title={mode === 'today' ? 'Belum ada absen masuk hari ini' : 'Belum ada absensi pada periode ini'}
+            description={
+              mode === 'today'
+                ? 'Belum ada karyawan yang absen masuk hari ini. Daftar absensi karyawan lain tetap dapat dilihat pada periode sebelumnya.'
+                : 'Belum ada karyawan yang absen pada periode ini. Coba ubah rentang tanggal atau lihat seluruh data.'
+            }
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {mode !== '7d' && (
+                  <Button variant="secondary" size="sm" onClick={() => gantiMode('7d')}>
+                    <CalendarRange size={14} /> Lihat 7 Hari Terakhir
+                  </Button>
+                )}
+                {mode !== 'all' && (
+                  <Button variant="secondary" size="sm" onClick={() => gantiMode('all')}>
+                    <History size={14} /> Lihat Semuanya
+                  </Button>
+                )}
+              </div>
+            }
           />
         ) : (
           <>

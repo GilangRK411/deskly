@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   UserPlus,
   Search,
@@ -81,15 +81,19 @@ export default function KelolaKaryawanPage() {
   // riwayat absensi per karyawan (view only)
   const [riwayatUser, setRiwayatUser] = useState(null);
 
+  const reqSeq = useRef(0); // penanda request terbaru (cegah respons basi menimpa data baru)
+
   const muat = useCallback(async () => {
+    const seq = ++reqSeq.current;
     setLoading(true);
     try {
       const res = await usersApi.list({ search: cari, page: halaman, limit: 8 });
+      if (seq !== reqSeq.current) return; // sudah ada request lebih baru - abaikan respons lama
       setData(res.data);
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      if (seq === reqSeq.current) toast.error(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   }, [cari, halaman, toast]);
 

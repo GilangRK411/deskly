@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { History, Download, CalendarOff, Search } from 'lucide-react';
 import dayjs from 'dayjs';
 import DashboardLayout from '../components/layout/DashboardLayout.jsx';
@@ -28,19 +28,22 @@ export default function RiwayatPage() {
   const [data, setData] = useState({ items: [], total: 0, page: 1, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [halaman, setHalaman] = useState(1);
+  const reqSeq = useRef(0); // penanda request terbaru (cegah respons basi menimpa data baru)
 
   const muat = useCallback(async () => {
+    const seq = ++reqSeq.current;
     setLoading(true);
     try {
       const res = await attendanceApi.history({ month: bulan, page: halaman, limit: 10 });
+      if (seq !== reqSeq.current) return; // sudah ada filter lebih baru - abaikan respons lama
       // filter status di sisi klien (jumlah data per halaman kecil)
       let items = res.data.items || [];
       if (status) items = items.filter((i) => i.status === status);
       setData({ ...res.data, items });
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      if (seq === reqSeq.current) toast.error(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   }, [bulan, halaman, status, toast]);
 

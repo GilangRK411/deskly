@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import { CalendarRange, Eye } from 'lucide-react';
 import Modal from '../ui/Modal.jsx';
@@ -27,9 +27,11 @@ export default function UserAttendanceModal({ user, open, onClose }) {
   const [halaman, setHalaman] = useState(1);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const reqSeq = useRef(0); // penanda request terbaru (cegah respons basi menimpa data baru)
 
   const muat = useCallback(async () => {
     if (!open || !user?.id) return;
+    const seq = ++reqSeq.current;
     setLoading(true);
     try {
       const res = await adminApi.userAttendances(user.id, {
@@ -37,11 +39,12 @@ export default function UserAttendanceModal({ user, open, onClose }) {
         page: halaman,
         limit: 10,
       });
+      if (seq !== reqSeq.current) return; // sudah ada filter lebih baru - abaikan respons lama
       setData(res.data);
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      if (seq === reqSeq.current) toast.error(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   }, [open, user, bulan, halaman, toast]);
 

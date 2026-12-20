@@ -1,14 +1,20 @@
 /**
  * Seed database `deskly` (idempoten - aman dijalankan berulang):
  * - Membuat database & tabel (users, attendances) bila belum ada
- * - 1 admin + 3 karyawan (password di-hash bcrypt)
- * - Riwayat absensi 3 minggu terakhir (hari kerja saja) dari
- *   scripts/seed-manifest.json (foto pendamping tersedia di uploads/)
- * - Menambahkan FOREIGN KEY attendances.user_id -> users.id
+ * - 1 admin + 3 karyawan (password di-hash bcrypt) + data master
+ * - Riwayat absensi 15 hari kerja TERAKHIR (Senin-Jumat, relatif terhadap
+ *   tanggal hari ini - bukan tanggal tetap) sehingga mode "Hari Ini",
+ *   "7 Hari Terakhir", dan "30 Hari Terakhir" di Monitoring admin selalu
+ *   berisi data segar kapan pun seed dijalankan.
+ * - Foto bukti dibuat otomatis dari scripts/seed-photos.json (base64).
+ * - Tambahan: baris "sedang bekerja" untuk Siti hari ini (sudah absen masuk,
+ *   belum pulang) agar Monitoring "Hari Ini" langsung terlihat hidup.
  *
- * Jalankan dari folder backend: npm run seed
+ * Jalankan dari folder backend:
+ *   npm run seed          -> tambah data (INSERT IGNORE, aman berulang)
+ *   npm run seed:reset    -> kosongkan tabel attendances lalu seed ulang
  */
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { createConnection } from 'mysql2/promise';
@@ -17,6 +23,7 @@ import 'dotenv/config';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const uploadsDir = join(here, '..', 'uploads');
+const RESET = process.argv.includes('--reset');
 
 const DB = {
   host: process.env.DB_HOST || '127.0.0.1',
@@ -44,6 +51,126 @@ const AKUN = [
     nip: 'EMP-004', jabatan: 'Backend Developer', divisi: 'Teknologi', tanggalMasuk: '2024-01-08',
   },
 ];
+
+const CATATAN_MASUK = [
+  'Daily standup tim produk',
+  'Review kode frontend',
+  'Perbaikan bug modul laporan',
+  'Menyusun dokumen spesifikasi',
+  'Kickstart sprint mingguan',
+  'Analisis data pengguna',
+  'Koordinasi dengan tim QA',
+  'Riset teknologi baru',
+];
+
+const CATATAN_PULANG = [
+  'Selesai review PR sore',
+  'Laporan harian terkirim',
+  'Deploy staging berhasil',
+  'Dokumentasi API diperbarui',
+  'Rapat evaluasi mingguan selesai',
+  'Menyelesaikan task sprint',
+  'Backup & monitoring OK',
+  'Handover tugas ke rekan tim',
+];
+
+/** PRNG deterministik sederhana (mulberry32) - hasil sama untuk seed yang sama */
+function mulberry32(seed) {
+  let a = seed;
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+const dateStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+/** 15 hari kerja (Senin-Jumat) terakhir SEBELUM hari ini, urut lama -> baru */
+function hariKerjaTerakhir(jumlah = 15) {
+  const hasil = [];
+  const d = new Date(); // hari ini (zona waktu server = Asia/Jakarta)
+  while (hasil.length < jumlah) {
+    d.setDate(d.getDate() - 1);
+    const hari = d.getDay();
+    if (hari !== 0 && hari !== 6) hasil.push(dateStr(d));
+  }
+  return hasil.reverse();
+}
+
+/** Buat data absensi 3 karyawan untuk tanggal-tanggal kerja tersebut */
+function buatJadwal() {
+  const rand = mulberry32(20261219);
+  const baris = [];
+  for (const akun of AKUN.filter((a) => a.role === 'karyawan')) {
+    hariKerjaTerakhir().forEach((tgl, idx) => {
+      // ~20% terlambat (masuk setelah 08:00), sisanya tepat waktu
+      const telat = rand() < 0.2;
+      const jamIn = telat
+        ? `08:${pad(Math.floor(rand() * 26) + 3)}:${pad(Math.floor(rand() * 50) + 10)}`
+        : `07:${pad(Math.floor(rand() * 24) + 35)}:${pad(Math.floor(rand() * 50) + 10)}`;
+      const jamOut = `1${rand() < 0.5 ? 6 : 7}:${pad(Math.floor(rand() * 24) + 35)}:${pad(Math.floor(rand() * 50) + 10)}`;
+
+      const [hI, mI, sI] = jamIn.split(':').map(Number);
+      const [hO, mO, sO] = jamOut.split(':').map(Number);
+      const durasi = (hO * 60 + mO) - (hI * 60 + mI) + Math.round((sO - sI) / 60);
+
+      const fIn = `seed_in_${akun.prefix}_${tgl}.jpg`;
+      const fOut = `seed_out_${akun.prefix}_${tgl}.jpg`;
+      baris.push({
+        prefix: akun.prefix,
+        work_date: tgl,
+        clock_in: `${tgl} ${jamIn}`,
+        clock_out: `${tgl} ${jamOut}`,
+        clock_in_photo: fIn,
+        clock_out_photo: fOut,
+        note_in: CATATAN_MASUK[Math.floor(rand() * CATATAN_MASUK.length)],
+        note_out: CATATAN_PULANG[Math.floor(rand() * CATATAN_PULANG.length)],
+        status: telat ? 'terlambat' : 'tepat_waktu',
+        work_duration: durasi,
+      });
+    });
+  }
+
+  // Baris "hari ini": Siti sudah absen masuk (belum pulang) supaya mode
+  // "Hari Ini" di Monitoring admin langsung menampilkan data. Gunakan
+  // budi/andi untuk mencoba absen masuk, dan siti untuk absen pulang.
+  const hariIni = dateStr(new Date());
+  baris.push({
+    prefix: 'siti',
+    work_date: hariIni,
+    clock_in: `${hariIni} 07:52:10`,
+    clock_out: null,
+    clock_in_photo: `seed_in_siti_${hariIni}.jpg`,
+    clock_out_photo: null,
+    note_in: 'WFH dari rumah',
+    note_out: null,
+    status: 'tepat_waktu',
+    work_duration: null,
+  });
+
+  return baris;
+}
+
+/** Tulis foto bukti (base64 dari seed-photos.json) bila belum ada di uploads/ */
+function siapkanFoto(jadwal) {
+  const fotoMap = JSON.parse(readFileSync(join(here, 'seed-photos.json'), 'utf-8'));
+  let dibuat = 0;
+  for (const a of jadwal) {
+    for (const [file, key] of [
+      [a.clock_in_photo, `in_${a.prefix}`],
+      [a.clock_out_photo, `out_${a.prefix}`],
+    ]) {
+      if (file && !existsSync(join(uploadsDir, file))) {
+        writeFileSync(join(uploadsDir, file), Buffer.from(fotoMap[key], 'base64'));
+        dibuat++;
+      }
+    }
+  }
+  return dibuat;
+}
 
 /** Buat database bila belum ada (koneksi tanpa memilih database dulu). */
 async function ensureDatabase() {
@@ -143,6 +270,13 @@ async function main() {
   await ensureColumn(conn, 'users', 'tanggal_masuk', '`tanggal_masuk` DATE NULL');
   await ensureUniqueIndex(conn, 'users', 'uq_users_nip', 'nip');
 
+  if (RESET) {
+    await conn.query('SET FOREIGN_KEY_CHECKS = 0');
+    await conn.query('TRUNCATE TABLE attendances');
+    await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+    console.log('[reset] tabel attendances dikosongkan');
+  }
+
   // 1) Insert users (idempoten via ON DUPLICATE KEY)
   const idByPrefix = {};
   for (const akun of AKUN) {
@@ -160,13 +294,14 @@ async function main() {
     console.log(`[users] ${akun.email} (id=${rows[0].id}, role=${akun.role}, nip=${akun.nip})`);
   }
 
-  // 2) Insert riwayat absensi dari manifest (INSERT IGNORE -> idempoten)
-  const manifest = JSON.parse(readFileSync(join(here, 'seed-manifest.json'), 'utf-8'));
+  // 2) Buat jadwal dinamis (15 hari kerja terakhir + baris hari ini) & foto
+  const jadwal = buatJadwal();
+  const fotoBaru = siapkanFoto(jadwal);
+  console.log(`[foto] ${fotoBaru} foto bukti ditulis ke uploads/ (basis seed-photos.json)`);
+
+  // 3) Insert riwayat absensi (INSERT IGNORE -> idempoten per user+tanggal)
   let inserted = 0;
-  let fotoHilang = 0;
-  for (const a of manifest.attendances) {
-    if (a.clock_in_photo && !existsSync(join(uploadsDir, a.clock_in_photo))) fotoHilang++;
-    if (a.clock_out_photo && !existsSync(join(uploadsDir, a.clock_out_photo))) fotoHilang++;
+  for (const a of jadwal) {
     const [res] = await conn.execute(
       `INSERT IGNORE INTO attendances
         (user_id, work_date, clock_in, clock_in_photo, note_in, clock_out, clock_out_photo, note_out, status, work_duration)
@@ -175,12 +310,9 @@ async function main() {
     );
     inserted += res.affectedRows;
   }
-  console.log(`[attendances] ${inserted} baris baru ditambahkan (dari ${manifest.attendances.length} manifest)`);
-  if (fotoHilang > 0) {
-    console.log(`[warning] ${fotoHilang} file foto seed tidak ditemukan di folder uploads/`);
-  }
+  console.log(`[attendances] ${inserted} baris baru ditambahkan (dari ${jadwal.length} jadwal, tanggal relatif hari ini)`);
 
-  // 3) Tambahkan/pulihkan FOREIGN KEY bila belum ada
+  // 4) Tambahkan/pulihkan FOREIGN KEY bila belum ada
   const [fk] = await conn.execute(
     `SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS
      WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME = 'attendances' AND CONSTRAINT_TYPE = 'FOREIGN KEY'`,
@@ -196,10 +328,14 @@ async function main() {
     console.log('[fk] FOREIGN KEY sudah ada');
   }
 
+  const [minMax] = await conn.execute('SELECT MIN(work_date) AS tertua, MAX(work_date) AS terbaru FROM attendances');
   const [userCount] = await conn.execute('SELECT COUNT(*) AS n FROM users');
   const [attCount] = await conn.execute('SELECT COUNT(*) AS n FROM attendances');
+  const iso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '-');
   console.log(`\nSeed selesai di database "${DB.database}". users=${userCount[0].n}, attendances=${attCount[0].n}`);
+  console.log(`Rentang absensi: ${iso(minMax[0].tertua)} s/d ${iso(minMax[0].terbaru)} (15 hari kerja terakhir + hari ini)`);
   console.log('Login demo: admin@absensi.id / Admin#123  |  budi@absensi.id / Karyawan#123');
+  console.log('Catatan: Siti sudah "absen masuk" hari ini (belum pulang) - gunakan budi/andi untuk demo absen masuk.');
 
   await conn.end();
 }
